@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">WatchLineFix</string>
+    <string name="nls_service_label">WatchLineFix 通話通知監聽器</string>
+    <string name="telecom_service_label">WatchLineFix LINE 通話整合代理</string>
+</resources>

@@ -1,0 +1,39 @@
+name: Build WatchLineFix All-in-One APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Build Watch APK & embed into Phone assets
+        run: |
+          gradle :wear:assembleDebug
+          mkdir -p app/src/main/assets
+          cp wear/build/outputs/apk/debug/wear-debug.apk app/src/main/assets/WatchLineFix-Watch.apk
+
+      - name: Run unit tests & assemble All-in-One Debug APK
+        run: gradle :app:testDebugUnitTest :app:assembleDebug
+
+      - name: Upload WatchLineFix All-in-One Debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: WatchLineFix-AllInOne-debug-apk
+          path: app/build/outputs/apk/debug/*.apk

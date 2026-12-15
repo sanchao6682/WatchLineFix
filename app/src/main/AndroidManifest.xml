@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- 100% 離線運作：刻意不宣告 android.permission.INTERNET -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.READ_PHONE_STATE" />
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <uses-permission android:name="android.permission.ANSWER_PHONE_CALLS" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+
+    <queries>
+        <package android:name="jp.naver.line.android" />
+        <package android:name="com.samsung.android.app.watchmanager" />
+        <package android:name="com.samsung.android.incallui" />
+        <package android:name="org.freepoc.wearinstaller2" />
+        <package android:name="com.geminiman.wearosmanager" />
+        <package android:name="eu.sisik.hackendebug" />
+    </queries>
+
+    <application
+        android:name=".WatchLineFixApp"
+        android:allowBackup="true"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.WatchLineFix">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:theme="@style/Theme.WatchLineFix">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- 核心監聽器：攔截 LINE 來電通知與手機端 Samsung InCallUI 通知 -->
+        <service
+            android:name=".service.CallNotificationListenerService"
+            android:exported="true"
+            android:label="@string/nls_service_label"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
+        <!-- 模式 A：標準來電過濾服務，精準辨識真實電信來電號碼 -->
+        <service
+            android:name=".service.CellularCallScreeningService"
+            android:exported="true"
+            android:permission="android.permission.BIND_SCREENING_SERVICE">
+            <intent-filter>
+                <action android:name="android.telecom.CallScreeningService" />
+            </intent-filter>
+        </service>
+
+        <!-- 接收來自手錶／手機橋接通知的接聽、拒接與關閉動作 -->
+        <receiver
+            android:name=".bridge.BridgeActionReceiver"
+            android:exported="false" />
+
+        <!-- 接收來自 Galaxy Watch 端 Companion App 的接聽、掛斷與音訊切換指令 -->
+        <service
+            android:name=".wear.PhoneWearCommandService"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.MESSAGE_RECEIVED" />
+                <data
+                    android:host="*"
+                    android:pathPrefix="/watchlinefix"
+                    android:scheme="wear" />
+            </intent-filter>
+        </service>
+        <!-- 提供安全分享內嵌手錶端 APK 給 Wear Installer / 系統分享使用 -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+    </application>
+</manifest>

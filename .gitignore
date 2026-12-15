@@ -1,0 +1,17 @@
+*.iml
+.gradle/
+local.properties
+.idea/
+.DS_Store
+build/
+app/build/
+wear/build/
+release/
+keystore/
+keystore.properties
+app/src/main/assets/WatchLineFix-Watch.apk
+captures/
+.externalNativeBuild/
+.cxx/
+*.keystore
+*.jks
