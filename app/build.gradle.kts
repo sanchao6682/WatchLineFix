@@ -19,7 +19,7 @@ android {
         applicationId = "com.watchlinefix"
         minSdk = 31
         targetSdk = 35
-        // Google Play / 升級相容版本號規則：手機端 1xxxx、手錶端 2xxxx
+        // 雙端版本號規則：手機端 1xxxx、手錶端 2xxxx
         versionCode = 10002
         versionName = "1.0.1"
 
