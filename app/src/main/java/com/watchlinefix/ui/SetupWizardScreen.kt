@@ -15,14 +15,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -35,7 +33,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.watchlinefix.wear.WatchApkExporter
-import com.watchlinefix.wear.WatchInstallLaunchResult
 import com.watchlinefix.wear.WatchInstallStatus
 import com.watchlinefix.wear.WearBridgeClient
 
@@ -46,7 +43,7 @@ fun SetupWizardScreen(
 ) {
     val context = LocalContext.current
     var watchStatus by remember { mutableStateOf(WatchInstallStatus()) }
-    var exportedFileForDialog by remember { mutableStateOf<String?>(null) }
+    var showWatchInstaller by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         WearBridgeClient.queryWatchInstallStatus(context) { watchStatus = it }
@@ -58,40 +55,12 @@ fun SetupWizardScreen(
         onRefreshStatus()
     }
 
-    exportedFileForDialog?.let { fileName ->
-        AlertDialog(
-            onDismissRequest = { exportedFileForDialog = null },
-            title = { Text("已匯出手錶端 APK") },
-            text = {
-                Text(
-                    "已將內嵌的手錶端「$fileName」存到手機「下載（Downloads）」資料夾。\n\n" +
-                        "若尚未安裝推送工具，可前往 Play 商店下載免費的「Wear Installer 2」（免電腦直接推送到 Galaxy Watch），或點「分享檔案」傳到電腦用 ADB 安裝。"
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        exportedFileForDialog = null
-                        WatchApkExporter.openWearInstallerInPlayStore(context)
-                    }
-                ) {
-                    Text("下載 Wear Installer 2")
-                }
-            },
-            dismissButton = {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    TextButton(
-                        onClick = {
-                            exportedFileForDialog = null
-                            WatchApkExporter.shareEmbeddedWatchApk(context)
-                        }
-                    ) {
-                        Text("分享檔案")
-                    }
-                    TextButton(onClick = { exportedFileForDialog = null }) {
-                        Text("關閉")
-                    }
-                }
+    if (showWatchInstaller) {
+        WatchInstallerDialog(
+            isAlreadyInstalled = watchStatus.installedWatchNames.isNotEmpty(),
+            onDismiss = { showWatchInstaller = false },
+            onInstallSucceeded = {
+                WearBridgeClient.queryWatchInstallStatus(context) { watchStatus = it }
             }
         )
     }
@@ -109,7 +78,7 @@ fun SetupWizardScreen(
             fontWeight = FontWeight.Bold
         )
         Text(
-            text = "100% 離線運作（無網路權限），本單一安裝包已內嵌 Galaxy Watch 手錶端 APK，請依序完成下列 5 步：",
+            text = "本單一安裝包已內嵌 Galaxy Watch 手錶端與區網一鍵無線安裝器（免 Wear Installer 2、絕不連外部伺服器），請依序完成下列 5 步：",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -191,45 +160,24 @@ fun SetupWizardScreen(
                 }
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "• 點下方「安裝手錶端 APK」會自動把內嵌的手錶 APK 匯出到「下載」並開啟安裝工具（支援 Wear Installer 2 / GeminiMan / Bugjaeger）；裝好後請在手錶打開一次點「授予手錶接聽與通知權限」\n" +
+                    text = "• 點下方「一鍵無線安裝手錶端」會自動偵測同 Wi-Fi 的手錶並直接推送安裝（免 Wear Installer 2）；裝好後會自動開啟手錶畫面，點一下授予權限即可\n" +
                         "• Galaxy Wearable → 手錶設定 → 通知 → 應用程式通知：保持開啟「電話」（確保手錶原生藍牙喇叭與麥克風全通）\n" +
                         "• 若手機端沒有跳出 LINE 來電畫面：請確認 LINE「通知類別 → 來電」開啟「顯示為彈出視窗」，且特殊存取「全螢幕通知」已開啟 LINE",
                     style = MaterialTheme.typography.bodySmall
                 )
                 Spacer(modifier = Modifier.height(10.dp))
                 if (WatchApkExporter.hasEmbeddedWatchApk(context)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    Button(
+                        onClick = { showWatchInstaller = true },
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Button(
-                            onClick = {
-                                when (val res = WatchApkExporter.exportToDownloadsAndLaunch(context)) {
-                                    is WatchInstallLaunchResult.OpenedInstaller -> {
-                                        Toast.makeText(
-                                            context,
-                                            "已匯出 ${res.savedFileName} 至「下載」，正在開啟 ${res.appName}",
-                                            Toast.LENGTH_LONG
-                                        ).show()
-                                    }
-                                    is WatchInstallLaunchResult.NeedInstallerTool -> {
-                                        exportedFileForDialog = res.savedFileName
-                                    }
-                                    is WatchInstallLaunchResult.Failed -> {
-                                        Toast.makeText(context, res.reason, Toast.LENGTH_LONG).show()
-                                    }
-                                }
-                            },
-                            modifier = Modifier.weight(1.3f)
-                        ) {
-                            Text(if (watchStatus.installedWatchNames.isNotEmpty()) "重新匯出手錶 APK" else "安裝手錶端 APK")
-                        }
-                        OutlinedButton(
-                            onClick = { WatchApkExporter.shareEmbeddedWatchApk(context) },
-                            modifier = Modifier.weight(0.9f)
-                        ) {
-                            Text("分享手錶 APK")
-                        }
+                        Text(
+                            if (watchStatus.installedWatchNames.isNotEmpty()) {
+                                "一鍵無線更新手錶端（內建免第三方 App）"
+                            } else {
+                                "一鍵無線安裝手錶端（內建免第三方 App）"
+                            }
+                        )
                     }
                     Spacer(modifier = Modifier.height(8.dp))
                 }

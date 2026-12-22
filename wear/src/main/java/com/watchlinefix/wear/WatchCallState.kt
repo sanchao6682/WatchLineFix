@@ -35,7 +35,8 @@ sealed interface WatchCallUiState {
         val avatar: Bitmap? = null,
         val hasBtHeadset: Boolean = false,
         val btHeadsetName: String = "",
-        val audioStatusHint: String? = null
+        val audioStatusHint: String? = null,
+        val answeredOnWatch: Boolean = false
     ) : WatchCallUiState
 }
 
@@ -54,6 +55,10 @@ object WatchCallState {
     // 若使用者主動往右滑離開或點「切回手機」，該通通話不再強制拉回前景
     @Volatile
     private var userDismissedToken: String? = null
+
+    // 記錄此通通話是否由手錶點擊「接聽」（用來區分「手錶接聽」與「手機端接聽」）
+    @Volatile
+    private var answeredOnWatchToken: String? = null
 
     fun markUserDismissed(token: String?) {
         userDismissedToken = token ?: currentToken() ?: "__current__"
@@ -87,6 +92,7 @@ object WatchCallState {
         canDecline: Boolean
     ) {
         userDismissedToken = null
+        answeredOnWatchToken = null
         val restoredAvatar = lookupRecentAvatar(callerName)
         _state.value = WatchCallUiState.Ringing(
             token = token,
@@ -116,6 +122,7 @@ object WatchCallState {
     }
 
     fun onAnswering(token: String, origin: String, callerName: String) {
+        answeredOnWatchToken = token
         _state.value = WatchCallUiState.Answering(
             token = token,
             origin = origin,
@@ -133,6 +140,8 @@ object WatchCallState {
         hasBtHeadset: Boolean = false,
         btHeadsetName: String = ""
     ) {
+        val fromWatch = answeredOnWatchToken != null &&
+            (answeredOnWatchToken == token || _state.value is WatchCallUiState.Answering)
         _state.value = WatchCallUiState.Ongoing(
             token = token,
             origin = origin,
@@ -141,7 +150,8 @@ object WatchCallState {
             canHangup = canHangup,
             avatar = currentAvatar() ?: lookupRecentAvatar(callerName),
             hasBtHeadset = hasBtHeadset,
-            btHeadsetName = btHeadsetName
+            btHeadsetName = btHeadsetName,
+            answeredOnWatch = fromWatch
         )
     }
 
@@ -164,6 +174,7 @@ object WatchCallState {
 
     fun onEnded() {
         userDismissedToken = null
+        answeredOnWatchToken = null
         _state.value = WatchCallUiState.Idle
     }
 

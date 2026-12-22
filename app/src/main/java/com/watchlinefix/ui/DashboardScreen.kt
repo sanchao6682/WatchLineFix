@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -39,7 +38,6 @@ import com.watchlinefix.bridge.WatchAudioRouter
 import com.watchlinefix.bridge.WatchNotificationBridge
 import com.watchlinefix.config.AppPreferences
 import com.watchlinefix.wear.WatchApkExporter
-import com.watchlinefix.wear.WatchInstallLaunchResult
 import com.watchlinefix.wear.WatchInstallStatus
 import com.watchlinefix.wear.WearBridgeClient
 
@@ -54,65 +52,19 @@ fun DashboardScreen(
     val callStatus by CallStateMachine.status.collectAsState()
     var watchStatus by remember { mutableStateOf(WatchInstallStatus()) }
     var audioSummary by remember { mutableStateOf(WatchAudioRouter.getAudioRouteSummary(context)) }
-    var exportedFileForDialog by remember { mutableStateOf<String?>(null) }
+    var showWatchInstaller by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         WearBridgeClient.queryWatchInstallStatus(context) { watchStatus = it }
         audioSummary = WatchAudioRouter.getAudioRouteSummary(context)
     }
 
-    val triggerWatchInstall = {
-        when (val res = WatchApkExporter.exportToDownloadsAndLaunch(context)) {
-            is WatchInstallLaunchResult.OpenedInstaller -> {
-                Toast.makeText(
-                    context,
-                    "已匯出 ${res.savedFileName} 至「下載」，正在開啟 ${res.appName}",
-                    Toast.LENGTH_LONG
-                ).show()
-            }
-            is WatchInstallLaunchResult.NeedInstallerTool -> {
-                exportedFileForDialog = res.savedFileName
-            }
-            is WatchInstallLaunchResult.Failed -> {
-                Toast.makeText(context, res.reason, Toast.LENGTH_LONG).show()
-            }
-        }
-    }
-
-    exportedFileForDialog?.let { fileName ->
-        AlertDialog(
-            onDismissRequest = { exportedFileForDialog = null },
-            title = { Text("已匯出手錶端 APK") },
-            text = {
-                Text(
-                    "已將手錶端安裝檔「$fileName」儲存到手機的「下載（Downloads）」資料夾。\n\n" +
-                        "由於 Wear OS 系統限制無法直接由藍牙靜默安裝，建議前往 Play 商店安裝免費的「Wear Installer 2」，開啟即可一鍵推送至 Galaxy Watch；或點「分享檔案」改用電腦 ADB 傳送。"
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        exportedFileForDialog = null
-                        WatchApkExporter.openWearInstallerInPlayStore(context)
-                    }
-                ) {
-                    Text("下載 Wear Installer 2")
-                }
-            },
-            dismissButton = {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    TextButton(
-                        onClick = {
-                            exportedFileForDialog = null
-                            WatchApkExporter.shareEmbeddedWatchApk(context)
-                        }
-                    ) {
-                        Text("分享檔案")
-                    }
-                    TextButton(onClick = { exportedFileForDialog = null }) {
-                        Text("關閉")
-                    }
-                }
+    if (showWatchInstaller) {
+        WatchInstallerDialog(
+            isAlreadyInstalled = watchStatus.installedWatchNames.isNotEmpty(),
+            onDismiss = { showWatchInstaller = false },
+            onInstallSucceeded = {
+                WearBridgeClient.queryWatchInstallStatus(context) { watchStatus = it }
             }
         )
     }
@@ -144,7 +96,7 @@ fun DashboardScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = if (ready && settings.enabled) "守護中（100% 離線運作）" else "尚未完成必要權限或已暫停",
+                            text = if (ready && settings.enabled) "守護中（僅區網裝錶、絕不連外網）" else "尚未完成必要權限或已暫停",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
@@ -180,10 +132,16 @@ fun DashboardScreen(
                     style = MaterialTheme.typography.bodySmall
                 )
 
-                if (watchStatus.installedWatchNames.isEmpty() && WatchApkExporter.hasEmbeddedWatchApk(context)) {
+                if (WatchApkExporter.hasEmbeddedWatchApk(context)) {
                     Spacer(modifier = Modifier.height(8.dp))
-                    Button(onClick = triggerWatchInstall) {
-                        Text("一鍵匯出手錶 APK 並開啟安裝工具")
+                    if (watchStatus.installedWatchNames.isEmpty()) {
+                        Button(onClick = { showWatchInstaller = true }) {
+                            Text("一鍵無線安裝手錶端（免第三方 App）")
+                        }
+                    } else {
+                        OutlinedButton(onClick = { showWatchInstaller = true }) {
+                            Text("一鍵無線更新手錶端")
+                        }
                     }
                 }
 

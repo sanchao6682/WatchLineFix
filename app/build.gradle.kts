@@ -20,8 +20,8 @@ android {
         minSdk = 31
         targetSdk = 35
         // 雙端版本號規則：手機端 1xxxx、手錶端 2xxxx
-        versionCode = 10002
-        versionName = "1.0.1"
+        versionCode = 10004
+        versionName = "1.0.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -89,6 +89,10 @@ dependencies {
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
     implementation("com.google.android.gms:play-services-wearable:18.2.0")
+
+    // 內建手錶無線偵錯安裝器（僅連線同 Wi-Fi 區網手錶，取代第三方 Wear Installer 2）
+    implementation("com.github.MuntashirAkon:libadb-android:3.1.1")
+    implementation("org.conscrypt:conscrypt-android:2.5.3")
 
     testImplementation("junit:junit:4.13.2")
     debugImplementation("androidx.compose.ui:ui-tooling")

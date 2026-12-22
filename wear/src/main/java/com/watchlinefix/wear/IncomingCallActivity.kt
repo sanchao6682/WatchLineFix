@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -39,8 +40,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -68,6 +71,8 @@ class IncomingCallActivity : ComponentActivity() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var userInteracted = false
     private var userDismissed = false
+    private var wasScreenOffOnPause = false
+    private val oledSleepBlackoutState = mutableStateOf(false)
     private var lastReclaimedToken: String? = null
     private var lastPhaseTag: String? = null
     private var reclaimCount = 0
@@ -76,11 +81,13 @@ class IncomingCallActivity : ComponentActivity() {
     private val reclaimRunnable = Runnable {
         if (isActivityResumed || isFinishing || isDestroyed || userDismissed) return@Runnable
         if (WatchCallState.isUserDismissed()) return@Runnable
+        val pm = getSystemService(PowerManager::class.java)
+        if (pm != null && !pm.isInteractive) return@Runnable
         val cur = WatchCallState.state.value
         val shouldReclaim = when (cur) {
             is WatchCallUiState.Ringing -> !userInteracted
-            is WatchCallUiState.Answering,
-            is WatchCallUiState.Ongoing -> true
+            is WatchCallUiState.Answering -> true
+            is WatchCallUiState.Ongoing -> cur.answeredOnWatch
             WatchCallUiState.Idle -> false
         }
         if (!shouldReclaim || reclaimCount >= MAX_RECLAIM_PER_PHASE) return@Runnable
@@ -115,17 +122,27 @@ class IncomingCallActivity : ComponentActivity() {
             WatchCallState.clearUserDismissed()
         }
         setShowWhenLocked(true)
-        setTurnScreenOn(true)
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        val initialRinging = WatchCallState.state.value is WatchCallUiState.Ringing
+        setTurnScreenOn(initialRinging)
+        if (initialRinging) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
 
         vibrator = getSystemService(VibratorManager::class.java)?.defaultVibrator
 
         setContent {
             val uiState by WatchCallState.state.collectAsState()
+            val oledSleepBlackout by oledSleepBlackoutState
 
             LaunchedEffect(uiState) {
                 when (val cur = uiState) {
                     is WatchCallUiState.Ringing -> {
+                        oledSleepBlackoutState.value = false
+                        setScreenBlackout(false)
+                        setTurnScreenOn(true)
+                        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                         val phase = "ring_${cur.token}"
                         if (lastReclaimedToken != cur.token || lastPhaseTag != phase) {
                             lastReclaimedToken = cur.token
@@ -137,9 +154,10 @@ class IncomingCallActivity : ComponentActivity() {
                         }
                         startRingingVibration()
                     }
-                    is WatchCallUiState.Answering,
-                    is WatchCallUiState.Ongoing -> {
-                        val phase = if (cur is WatchCallUiState.Ongoing) "ongoing_${cur.token}" else "ans_${(cur as WatchCallUiState.Answering).token}"
+                    is WatchCallUiState.Answering -> {
+                        oledSleepBlackoutState.value = false
+                        setScreenBlackout(false)
+                        val phase = "ans_${cur.token}"
                         if (lastPhaseTag != phase) {
                             lastPhaseTag = phase
                             reclaimCount = 0
@@ -149,7 +167,33 @@ class IncomingCallActivity : ComponentActivity() {
                         stopVibration()
                         WearCallListenerService.cancelIncomingNotification(this@IncomingCallActivity)
                     }
+                    is WatchCallUiState.Ongoing -> {
+                        // 進入通話中即解除 FLAG_KEEP_SCREEN_ON 與 setTurnScreenOn，讓手錶螢幕能自動關閉省電
+                        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                        setTurnScreenOn(false)
+                        val phase = "ongoing_${cur.token}"
+                        val isNewOngoingPhase = lastPhaseTag != phase
+                        if (isNewOngoingPhase) {
+                            lastPhaseTag = phase
+                            reclaimCount = 0
+                            phaseStartedAtMs = System.currentTimeMillis()
+                        }
+                        mainHandler.removeCallbacks(reclaimRunnable)
+                        stopVibration()
+                        WearCallListenerService.cancelIncomingNotification(this@IncomingCallActivity)
+                        // 若是在「手機端（電話）」接聽，自動將 OLED 畫面轉暗黑休眠直到使用者點擊螢幕喚醒
+                        if (!cur.answeredOnWatch && isNewOngoingPhase) {
+                            delay(800L)
+                            if (WatchCallState.state.value is WatchCallUiState.Ongoing) {
+                                oledSleepBlackoutState.value = true
+                                setScreenBlackout(true)
+                            }
+                        }
+                    }
                     WatchCallUiState.Idle -> {
+                        oledSleepBlackoutState.value = false
+                        setScreenBlackout(false)
+                        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                         mainHandler.removeCallbacks(reclaimRunnable)
                         stopVibration()
                         WearCallListenerService.cancelAllCallNotifications(this@IncomingCallActivity)
@@ -174,7 +218,8 @@ class IncomingCallActivity : ComponentActivity() {
                 var sawHfpActive = WatchTelecomHelper.isWatchInCall(this@IncomingCallActivity)
                 var consecutiveEnded = 0
                 while (true) {
-                    delay(450L)
+                    // 螢幕休眠不在前景時放慢檢查頻率更省電，亮屏時維持 450ms 快速偵測掛斷
+                    delay(if (isActivityResumed) 450L else 1_500L)
                     if (WatchCallState.state.value is WatchCallUiState.Idle) break
                     val inCall = WatchTelecomHelper.isWatchInCall(this@IncomingCallActivity)
                     if (inCall) {
@@ -190,57 +235,73 @@ class IncomingCallActivity : ComponentActivity() {
                 }
             }
 
-            WatchCallScreen(
-                state = uiState,
-                onAccept = { token, origin, caller ->
-                    userInteracted = true
-                    mainHandler.removeCallbacks(reclaimRunnable)
-                    stopVibration()
-                    WearCallListenerService.cancelIncomingNotification(this@IncomingCallActivity)
-                    WatchCallState.onAnswering(token, origin, caller)
+            if (oledSleepBlackout && uiState is WatchCallUiState.Ongoing) {
+                // 手機端接聽後 OLED 進入純黑省電休眠（零發光並讓系統自然關閉螢幕），點擊螢幕任何處立即喚醒
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) {
+                            oledSleepBlackoutState.value = false
+                            setScreenBlackout(false)
+                        }
+                )
+            } else {
+                WatchCallScreen(
+                    state = uiState,
+                    onAccept = { token, origin, caller ->
+                        userInteracted = true
+                        mainHandler.removeCallbacks(reclaimRunnable)
+                        stopVibration()
+                        WearCallListenerService.cancelIncomingNotification(this@IncomingCallActivity)
+                        WatchCallState.onAnswering(token, origin, caller)
 
-                    // 優先透過手錶本機 TelecomManager 發送標準藍牙 HFP 接聽（ATA），讓聲音與麥克風直接走手錶！
-                    val answeredViaHfp = !token.startsWith("preview_") &&
-                        WatchTelecomHelper.answerViaWatchHfp(this@IncomingCallActivity)
-                    if (!answeredViaHfp) {
-                        // 若手錶無 HFP 連線或為預覽模式，退回手機端接聽指令
-                        WatchPhoneSender.sendAccept(this@IncomingCallActivity, token, origin)
-                    }
-                },
-                onDecline = { token, origin ->
-                    userInteracted = true
-                    userDismissed = true
-                    WatchCallState.markUserDismissed(token)
-                    mainHandler.removeCallbacks(reclaimRunnable)
-                    stopVibration()
-                    WearCallListenerService.cancelAllCallNotifications(this@IncomingCallActivity)
+                        // 優先透過手錶本機 TelecomManager 發送標準藍牙 HFP 接聽（ATA），讓聲音與麥克風直接走手錶！
+                        val answeredViaHfp = !token.startsWith("preview_") &&
+                            WatchTelecomHelper.answerViaWatchHfp(this@IncomingCallActivity)
+                        if (!answeredViaHfp) {
+                            // 若手錶無 HFP 連線或為預覽模式，退回手機端接聽指令
+                            WatchPhoneSender.sendAccept(this@IncomingCallActivity, token, origin)
+                        }
+                    },
+                    onDecline = { token, origin ->
+                        userInteracted = true
+                        userDismissed = true
+                        WatchCallState.markUserDismissed(token)
+                        mainHandler.removeCallbacks(reclaimRunnable)
+                        stopVibration()
+                        WearCallListenerService.cancelAllCallNotifications(this@IncomingCallActivity)
 
-                    val endedViaHfp = !token.startsWith("preview_") &&
-                        WatchTelecomHelper.endViaWatchHfp(this@IncomingCallActivity)
-                    if (!endedViaHfp) {
-                        WatchPhoneSender.sendDecline(this@IncomingCallActivity, token, origin)
+                        val endedViaHfp = !token.startsWith("preview_") &&
+                            WatchTelecomHelper.endViaWatchHfp(this@IncomingCallActivity)
+                        if (!endedViaHfp) {
+                            WatchPhoneSender.sendDecline(this@IncomingCallActivity, token, origin)
+                        }
+                        WatchCallState.onEnded()
+                        finish()
+                    },
+                    onSwitchToPhone = { token ->
+                        userInteracted = true
+                        userDismissed = true
+                        WatchCallState.markUserDismissed(token)
+                        mainHandler.removeCallbacks(reclaimRunnable)
+                        WearCallListenerService.cancelIncomingNotification(this@IncomingCallActivity)
+                        // 1. 通知手機端將音訊切回手機聽筒並喚起 LINE 通話畫面
+                        WatchPhoneSender.sendRoutePhoneAudio(this@IncomingCallActivity)
+                        // 2. 同時切換到手錶原廠通話面板（若需要也可直接點原廠「在手機上通話」），且不再彈回 WatchLineFix
+                        WatchTelecomHelper.showNativeInCallScreen(this@IncomingCallActivity)
+                        finish()
+                    },
+                    onSwitchToHeadset = { headsetName ->
+                        val label = headsetName.ifBlank { "藍牙耳機" }
+                        WatchCallState.onAudioStatusHint("已切換至 $label")
+                        WatchPhoneSender.sendRouteHeadsetAudio(this@IncomingCallActivity)
                     }
-                    WatchCallState.onEnded()
-                    finish()
-                },
-                onSwitchToPhone = { token ->
-                    userInteracted = true
-                    userDismissed = true
-                    WatchCallState.markUserDismissed(token)
-                    mainHandler.removeCallbacks(reclaimRunnable)
-                    WearCallListenerService.cancelIncomingNotification(this@IncomingCallActivity)
-                    // 1. 通知手機端將音訊切回手機聽筒並喚起 LINE 通話畫面
-                    WatchPhoneSender.sendRoutePhoneAudio(this@IncomingCallActivity)
-                    // 2. 同時切換到手錶原廠通話面板（若需要也可直接點原廠「在手機上通話」），且不再彈回 WatchLineFix
-                    WatchTelecomHelper.showNativeInCallScreen(this@IncomingCallActivity)
-                    finish()
-                },
-                onSwitchToHeadset = { headsetName ->
-                    val label = headsetName.ifBlank { "藍牙耳機" }
-                    WatchCallState.onAudioStatusHint("已切換至 $label")
-                    WatchPhoneSender.sendRouteHeadsetAudio(this@IncomingCallActivity)
-                }
-            )
+                )
+            }
         }
     }
 
@@ -256,6 +317,12 @@ class IncomingCallActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         isActivityResumed = true
+        // 若螢幕剛從休眠關閉中被點擊喚醒，直接解除黑屏休眠還原正常亮度與通話畫面（點一下即喚醒）
+        if (wasScreenOffOnPause) {
+            wasScreenOffOnPause = false
+            oledSleepBlackoutState.value = false
+            setScreenBlackout(false)
+        }
         // 關鍵：若是 singleTop onNewIntent 造成的短暫 onPause→onResume，立即取消排程，不消耗 reclaimCount
         mainHandler.removeCallbacks(reclaimRunnable)
     }
@@ -274,12 +341,19 @@ class IncomingCallActivity : ComponentActivity() {
             mainHandler.removeCallbacks(reclaimRunnable)
             return
         }
+        // 若螢幕已經自動休眠關閉（isInteractive == false），絕不再拉回喚醒螢幕！
+        val pm = getSystemService(PowerManager::class.java)
+        if (pm != null && !pm.isInteractive) {
+            wasScreenOffOnPause = true
+            mainHandler.removeCallbacks(reclaimRunnable)
+            return
+        }
         val cur = WatchCallState.state.value
         val elapsed = System.currentTimeMillis() - phaseStartedAtMs
         val shouldWatch = when (cur) {
             is WatchCallUiState.Ringing -> !userInteracted && elapsed in 0..8_000L
-            is WatchCallUiState.Answering,
-            is WatchCallUiState.Ongoing -> elapsed in 0..3_000L
+            is WatchCallUiState.Answering -> elapsed in 0..3_000L
+            is WatchCallUiState.Ongoing -> cur.answeredOnWatch && elapsed in 0..3_000L
             WatchCallUiState.Idle -> false
         }
         // 三星原廠「未知」InCallActivity 通常在響鈴後 ~1 秒才搶佔焦點；
@@ -305,6 +379,14 @@ class IncomingCallActivity : ComponentActivity() {
             private set
 
         private const val MAX_RECLAIM_PER_PHASE = 5
+    }
+
+    private fun setScreenBlackout(blackout: Boolean) {
+        runCatching {
+            val lp = window.attributes
+            lp.screenBrightness = if (blackout) 0.005f else WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+            window.attributes = lp
+        }
     }
 
     private fun startRingingVibration() {

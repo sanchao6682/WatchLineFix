@@ -1,12 +1,19 @@
 # WatchLineFix
 
-專為 **Samsung 手機搭配 Galaxy Watch（Wear OS）** 解決 LINE 語音／視訊來電顯示 **「未知（Unknown）」** 問題所設計的 **100% 離線單一整合安裝包**（手機端 APK 內嵌同簽章手錶端 APK）。
+專為 **Samsung 手機搭配 Galaxy Watch（Wear OS）** 解決 LINE 語音／視訊來電顯示 **「未知（Unknown）」** 問題所設計的 **單一整合安裝包**（手機端 APK 內嵌同簽章手錶端 APK，並**內建免第三方 App 的同 Wi-Fi 一鍵無線安裝手錶功能**）。
 
-> 📥 **直接下載正式版 APK**：前往 [Releases 最新版本](https://github.com/sanchao6682/WatchLineFix/releases/latest) 下載 **`WatchLineFix-v1.0.1-AllInOne.apk`**（僅 2.90 MB）
+> 📥 **直接下載正式版 APK**：前往 [Releases 最新版本](https://github.com/sanchao6682/WatchLineFix/releases/latest) 下載 **`WatchLineFix-v1.0.2-AllInOne.apk`**
 
 ## 核心特色
 
-* **100% 離線、零網路權限**：手機端與手錶端 `AndroidManifest.xml` 均**完全不宣告 `INTERNET` 權限**，所有聯絡人姓名與頭像僅透過本機藍牙 Wear Data Layer 同步。
+* **隱私優先、絕不連外網**：
+  * 手錶端 `:wear` 維持 **0 網路權限（不宣告 `INTERNET`）**，所有來電姓名與頭像僅透過本機藍牙 Wear Data Layer 同步。
+  * 手機端 `:app` 僅為內建「區網無線推送安裝手錶」宣告 `INTERNET` 權限，且程式層級強制鎖定僅允許私網 IP（`10.x / 172.16-31.x / 192.168.x`），絕不連線任何外部伺服器。
+* **單一 APK 內建一鍵無線安裝手錶（徹底取代 Wear Installer 2）**：
+  * 手錶開啟「無線偵錯」並與手機連同一個 Wi-Fi 後，手機端會透過 **mDNS 自動偵測手錶 IP 與埠號（免手動抄 IP）**。
+  * 首次安裝只需輸入手錶顯示的 **6 位數配對碼**，即自動完成配對、傳送 APK、安裝並自動開啟手錶端授權畫面；之後每次更新只需**點一下一鍵更新**。
+* **手機接聽自動熄屏、點擊即喚醒**：
+  * 若在手機端接聽 LINE 來電，手錶會在通話開始後自動解除常亮並進入純黑 OLED 休眠直到系統熄屏；點擊一下螢幕即可立刻喚醒完整通話畫面。
 * **原廠風格手錶全螢幕來電介面**：
   * 顯示 **LINE 聯絡人姓名 + LINE 圓形大頭貼**。
   * **左邊綠色「接聽」＋右邊紅色「拒接」**一鍵直覺操作。
@@ -17,8 +24,6 @@
 * **掛斷即時同步 & 隨時返回**：
   * 雙重偵測（手機端 + 手錶本機 HFP 狀態），手機或對方掛斷後手錶於 1 秒內自動退回錶面。
   * 通話中若滑開畫面，可透過手錶通知列「返回 WatchLineFix」按鈕或點擊手錶 App 圖示隨時跳回。
-* **單一 APK 內嵌手錶版**：
-  * 手機端內嵌同憑證簽署的手錶 APK，點「安裝手錶端 APK」即可自動匯出至手機「下載」資料夾並一鍵呼叫 **Wear Installer 2 / GeminiMan / Bugjaeger** 推送到手錶，免電腦即可完成雙端安裝。
 
 ## 自行建置單一整合正式版 APK
 

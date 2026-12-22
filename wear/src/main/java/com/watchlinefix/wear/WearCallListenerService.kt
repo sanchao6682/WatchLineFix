@@ -85,7 +85,10 @@ class WearCallListenerService : WearableListenerService() {
                 postOngoingReturnNotification(this, callerName)
                 // 若使用者已主動滑開或切回原廠介面，不再把 WatchLineFix 彈回前景
                 if (WatchCallState.isUserDismissed(token)) return
-                // 僅在目前未處於前台時才拉起，避免對已顯示的自己觸發無謂的 onPause
+                // 若是透過手機端接聽（非手錶按下接聽），不強制喚醒或重拉手錶前景，讓手錶螢幕自然關閉省電
+                val ongoingState = WatchCallState.state.value as? WatchCallUiState.Ongoing
+                if (ongoingState?.answeredOnWatch != true) return
+                // 僅在手錶接聽且目前未處於前台時才拉起，避免對已顯示的自己觸發無謂的 onPause
                 if (!IncomingCallActivity.isActivityResumed) {
                     launchActivityNow()
                 }

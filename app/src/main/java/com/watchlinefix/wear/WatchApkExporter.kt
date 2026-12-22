@@ -27,7 +27,7 @@ sealed interface WatchInstallLaunchResult {
  */
 object WatchApkExporter {
     const val ASSET_FILE_NAME = "WatchLineFix-Watch.apk"
-    const val EXPORT_FILE_NAME = "WatchLineFix-Watch-v1.0.1.apk"
+    const val EXPORT_FILE_NAME = "WatchLineFix-Watch-v1.0.2.apk"
     const val RECOMMENDED_INSTALLER_PKG = "org.freepoc.wearinstaller2"
 
     private val knownInstallers = listOf(
